@@ -187,9 +187,21 @@
         let rpcToken = "";
 
         async function secureFetch(path, options = {}) {
-            if (!options.headers) options.headers = {};
-            options.headers['Authorization'] = rpcToken;
-            return fetch(API + path, options);
+            try {
+                const res = await invoke('rpc_proxy', {
+                    path,
+                    method: options.method || 'GET',
+                    body: options.body || null
+                });
+                return {
+                    ok: res.status >= 200 && res.status < 300,
+                    status: res.status,
+                    text: async () => res.body,
+                    json: async () => JSON.parse(res.body)
+                };
+            } catch (err) {
+                throw new Error(typeof err === 'string' ? err : (err.message || 'Local node disconnected'));
+            }
         }
 
         invoke('get_rpc_token').then(t => { rpcToken = t; checkNode(); });

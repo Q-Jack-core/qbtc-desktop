@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "1.2.5"
+version = "1.2.6"
 description = "Q-BTC Post-Quantum Self-Custody Vault & Full Node"
 authors = ["Q-BTC Core Contributors"]
 license = "MIT"
