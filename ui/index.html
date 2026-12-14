@@ -51,8 +51,9 @@
 
         label { display: block; font-size: 11px; color: var(--text-muted); margin-bottom: 8px; text-transform: uppercase; font-weight: 800; letter-spacing: 0.5px; }
         .input-group { margin-bottom: 20px; }
-        input { width: 100%; padding: 14px; background: rgba(0,0,0,0.4); border: 1px solid var(--panel-border); color: var(--text-main); border-radius: 8px; font-family: var(--font-mono); font-size: 13px; box-sizing: border-box; outline: none; transition: 0.2s; }
-        input:focus { border-color: var(--brand); box-shadow: 0 0 15px var(--brand-glow); }
+        input, textarea { width: 100%; padding: 14px; background: rgba(0,0,0,0.4); border: 1px solid var(--panel-border); color: var(--text-main); border-radius: 8px; font-family: var(--font-mono); font-size: 13px; box-sizing: border-box; outline: none; transition: 0.2s; }
+        textarea { resize: none; line-height: 1.5; }
+        input:focus, textarea:focus { border-color: var(--brand); box-shadow: 0 0 15px var(--brand-glow); }
         input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
         
         button { background: var(--brand); color: #000; border: none; border-radius: 8px; font-weight: 800; font-size: 13px; cursor: pointer; transition: 0.2s; text-transform: uppercase; font-family: var(--font-ui); width: 100%; height: 50px; display: flex; align-items: center; justify-content: center; text-align: center; box-sizing: border-box; }
@@ -61,6 +62,9 @@
         
         button.btn-cyan { background: var(--cyan); color: #000; }
         button.btn-cyan:hover { background: #7dd3fc; box-shadow: 0 0 20px rgba(56, 189, 248, 0.4); }
+
+        button.btn-ghost { background: rgba(255, 255, 255, 0.04); color: var(--text-muted); border: 1px solid var(--panel-border); font-size: 11px; letter-spacing: 0.5px; }
+        button.btn-ghost:hover { background: rgba(247, 147, 26, 0.1); color: var(--brand); border-color: rgba(247, 147, 26, 0.4); box-shadow: none; }
 
         .balance-box { position: relative; display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
         .balance-box::before { content: ''; position: absolute; top: 0; left: 0; width: 100%; height: 2px; background: linear-gradient(90deg, var(--brand), transparent); opacity: 0.7; }
@@ -101,9 +105,20 @@
                         <label>Encryption Password</label>
                         <input type="password" id="ov-pwd" placeholder="Required for access" autocapitalize="off" autocomplete="off" spellcheck="false">
                     </div>
-                    <div style="display: flex; gap: 15px;">
-                        <button onclick="walletGen()" style="flex: 1;">Create Wallet</button>
-                        <button onclick="checkBalance()" class="btn-cyan" style="flex: 1;">Check Balance</button>
+                    <div class="input-group" id="restore-panel" style="display: none; margin-bottom: 16px;">
+                        <label>12-Word Recovery Phrase</label>
+                        <textarea id="ov-mnemonic" rows="2" placeholder="word1 word2 ... word12" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+                    </div>
+                    <div id="default-action-row">
+                        <div style="display: flex; gap: 15px;">
+                            <button onclick="walletGen()" style="flex: 1;">Create Wallet</button>
+                            <button onclick="checkBalance()" class="btn-cyan" style="flex: 1;">Check Balance</button>
+                        </div>
+                        <button onclick="toggleRestore(true)" class="btn-ghost" style="margin-top: 12px; height: 40px;">Restore from 12-Word Seed</button>
+                    </div>
+                    <div id="restore-action-row" style="display: none; gap: 12px;">
+                        <button onclick="walletRestore()" style="flex: 2;">Confirm Restore</button>
+                        <button onclick="toggleRestore(false)" class="btn-ghost" style="flex: 1; height: 50px;">Cancel</button>
                     </div>
                 </div>
                 
@@ -283,6 +298,80 @@
                     cons.innerHTML = `<span style='color:var(--success); font-weight:800;'>✅ Vault [${alias}] Secured.</span><br><br><span style='color:var(--text-muted)'>Address:</span><br><span style='color:var(--cyan)'>${data.address}</span><br><br><span style='color:var(--text-muted)'>Recovery Phrase:</span><br><span style='color:var(--danger)'>${data.mnemonic}</span>`;
                 } else { cons.innerHTML = `<span style='color:var(--danger)'>Error: ${data.message || data.error}</span>`; }
             } catch(e) { cons.innerHTML = "<span style='color:var(--danger)'>Network error. Node disconnected.</span>"; }
+        }
+
+        function toggleRestore(show) {
+            const panel = document.getElementById('restore-panel');
+            const defRow = document.getElementById('default-action-row');
+            const actRow = document.getElementById('restore-action-row');
+            const input = document.getElementById('ov-mnemonic');
+            const cons = document.getElementById('ov-console');
+            if (show) {
+                panel.style.display = 'block';
+                defRow.style.display = 'none';
+                actRow.style.display = 'flex';
+                input.focus();
+                cons.innerHTML = "Restore Mode: Enter a new Wallet Alias, set an Encryption Password, and paste your 12-word recovery phrase.";
+            } else {
+                panel.style.display = 'none';
+                defRow.style.display = 'block';
+                actRow.style.display = 'none';
+                input.value = '';
+                cons.innerHTML = "System Standby. Decrypt local keystore to sync balance.";
+            }
+        }
+
+        async function walletRestore() {
+            const alias = document.getElementById('ov-alias').value.trim();
+            const pwd = document.getElementById('ov-pwd').value;
+            const rawPhrase = document.getElementById('ov-mnemonic').value;
+            const cons = document.getElementById('ov-console');
+
+            if(!alias) return cons.innerHTML = "<span style='color:var(--danger)'>Error: Wallet Alias required (choose a new alias name).</span>";
+            if(!pwd || !pwd.trim()) return cons.innerHTML = "<span style='color:var(--danger)'>Error: Encryption Password required.</span>";
+
+            const words = rawPhrase.trim().toLowerCase().split(/\s+/).filter(Boolean);
+            if(words.length !== 12) {
+                return cons.innerHTML = `<span style='color:var(--danger)'>Error: Recovery phrase must contain exactly 12 words (detected ${words.length}).</span>`;
+            }
+            const cleanPhrase = words.join(' ');
+
+            cons.innerHTML = "Deriving deterministic Quantum ML-DSA-65 Keys from 12-word seed...";
+            try {
+                let res = await secureFetch('/wallet_restore', {
+                    method: 'POST', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ wallet_name: alias, mnemonic: cleanPhrase, password: pwd })
+                });
+                let data = await res.json();
+                if(data.success) {
+                    document.getElementById('ov-mnemonic').value = '';
+                    document.getElementById('restore-panel').style.display = 'none';
+                    document.getElementById('restore-action-row').style.display = 'none';
+                    document.getElementById('default-action-row').style.display = 'block';
+
+                    try {
+                        let balRes = await secureFetch('/get_balance', {
+                            method: 'POST', headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({ address: data.address })
+                        });
+                        if (balRes.ok) {
+                            let balData = await balRes.json();
+                            let confirmed = (balData.confirmed_sats || 0) / 100000000;
+                            let pending = (balData.pending_sats || balData.unconfirmed_sats || 0) / 100000000;
+                            let locked = (balData.locked_sats || 0) / 100000000;
+                            document.getElementById('bal-confirmed').innerHTML = `${confirmed.toFixed(8)}<span>QBTC</span>`;
+                            document.getElementById('bal-pending').innerHTML = `${pending.toFixed(8)} <span style="font-size:10px; color:var(--text-muted); font-family:var(--font-ui); font-weight:800;">QBTC</span>`;
+                            document.getElementById('bal-locked').innerHTML = `${locked.toFixed(8)} <span style="font-size:10px; color:var(--text-muted); font-family:var(--font-ui); font-weight:800;">QBTC</span>`;
+                        }
+                    } catch(_) {}
+
+                    cons.innerHTML = `<span style='color:var(--success); font-weight:800;'>✅ Vault [${alias}] Restored & Secured.</span><br><br><span style='color:var(--text-muted)'>Restored Address:</span><br><span style='color:var(--cyan)'>${data.address}</span><br><br>Keystore AES-256-GCM encrypted on disk. Full historical balance reflects once local node height matches the network tip.`;
+                } else {
+                    cons.innerHTML = `<span style='color:var(--danger)'>Error: ${data.message || data.error}</span>`;
+                }
+            } catch(e) {
+                cons.innerHTML = "<span style='color:var(--danger)'>Network error. Node disconnected.</span>";
+            }
         }
 
         async function checkBalance() {
